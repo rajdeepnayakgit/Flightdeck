@@ -57,3 +57,18 @@ test('live search sends the chosen trip and no demo price',async()=>{
  assert.equal(b.searchParams.get('rtn'),'1');
  assert.equal(liveSearchURL({...t,date:'2026-12-18'},'recommended',now),'');
 });
+
+test('unsupported explicit route cannot reuse previous destination; new route clears old return',()=>{
+ const prior={...defaults,from:'BBI',to:'DEL',date:'2027-01-12',back:'2027-01-16'};
+ assert.match(readRequest('BBI to Paris',prior,now).problem,/recognize/);
+ assert.match(readRequest('from London to DEL',prior,now).problem,/recognize/);
+ const next=readRequest('BBI to HYD on 2027-01-20',prior,now).next;
+ assert.equal(next.back,'');assert.equal(next.to,'HYD');
+});
+test('date introduced with for is not misread as traveler count; negative count is rejected',()=>{
+ const x=readRequest('BBI to DEL for 2027-01-12',defaults,now);
+ assert.equal(x.problem,'');assert.equal(x.next.adults,1);assert.equal(x.next.date,'2027-01-12');
+ assert.match(readRequest('BBI to DEL for -2 adults',defaults,now).problem,/1 to 6/);
+ assert.match(checkTrip({...defaults,from:'__proto__',to:'DEL',date:'2027-01-12'},now),/Which cities/);
+ assert.equal(validISO(['2027-01-12']),false);
+});

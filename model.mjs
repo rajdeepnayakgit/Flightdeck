@@ -13,10 +13,10 @@ const safe = value => value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&');
 const airportsInText = new RegExp('\\b(' + uniqueNames.map(([n])=>safe(n)).join('|') + ')\\b','gi');
 const codes = new Map(uniqueNames);
 export const money = n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(n);
-export const city = code => airports[code]?.[0] ?? '';
+export const city = code => typeof code==='string'&&Object.hasOwn(airports,code)?airports[code][0]:'';
 export function dayISO(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 export function offsetDate(day,n){const d=new Date(day.getFullYear(),day.getMonth(),day.getDate()+n);return dayISO(d)}
-export function validISO(v){return /^\d{4}-\d{2}-\d{2}$/.test(v ?? '') && !isNaN(Date.parse(v)) && new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v}
+export function validISO(v){return typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)) && new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v}
 export const dateLabel = v=>validISO(v)?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z')):'';
 export const cabinLabel = v=>({economy:'Economy',premiumeconomy:'Premium economy',business:'Business'})[v]??'Economy';
 export function readRequest(input,prior={},today=new Date()){
@@ -24,9 +24,12 @@ export function readRequest(input,prior={},today=new Date()){
   let changed=false, intent=false, problem='';
   const hits=[...t.matchAll(airportsInText)].map(m=>({index:m.index,label:m[0],code:codes.get(m[0])}));
   const route=/\b(?:to|into|towards)\b|→|\s-\s/.test(t);
-  if(hits.length>=2){next.from=hits[0].code;next.to=hits[1].code;changed=true}
+  if(hits.length>=2){
+    if(next.from&&next.to&&(next.from!==hits[0].code||next.to!==hits[1].code)){next.back='';next.needsReturn=false}
+    next.from=hits[0].code;next.to=hits[1].code;changed=true
+  }
   else if(hits.length===1){const h=hits[0], before=t.slice(0,h.index);if(/\b(from|leaving)\s*$/.test(before)){next.from=h.code;changed=true}else if(/\b(to|into|towards|destination)\s*$/.test(before)){next.to=h.code;changed=true}else if(!next.from){next.from=h.code;changed=true}else if(!next.to&&next.from!==h.code){next.to=h.code;changed=true}}
-  if(route&&hits.length<2&&!changed&&/\b(?:from|fly|flight)\b/.test(t))problem='I couldn’t recognize that route. Use one of the airports in Edit trip details.';
+  if(route&&hits.length<2&&((/\bfrom\b.*\bto\b/.test(t)||(!changed&&/\b(?:from|fly|flight)\b/.test(t)))||hits.some(h=>/^(?:\s+)?(?:to|into|towards)\b/.test(t.slice(h.index+h.label.length)))))problem='I couldn’t recognize that route. Use one of the airports in Edit trip details.';
   const ds=[];
   const datePattern=/\b\d{4}-\d{2}-\d{2}\b|\b(?:today|tomorrow)\b|\bnext (?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b|\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)(?:\s+\d{4})?)\b|\b(?:(?:jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\s+\d{1,2}(?:st|nd|rd|th)?(?:\s+\d{4})?)\b/g;
   for(const m of t.matchAll(datePattern)){
@@ -41,7 +44,7 @@ export function readRequest(input,prior={},today=new Date()){
   if(ds.length){if(wantsReturn&&ds.length===1&&next.date&&/\b(return|back)\b.{0,15}\b(?:on|today|tomorrow|next|\d)/.test(t)&&!hits.length){next.back=ds[0];next.needsReturn=false}else{next.date=ds[0];if(ds[1]){next.back=ds[1];next.needsReturn=false}else if(wantsReturn&&!next.back)next.needsReturn=true}changed=true}
   else if(wantsReturn&&!next.back){next.needsReturn=true;changed=true}
   if(/\bone[ -]?way\b/.test(t)){next.back='';next.needsReturn=false;changed=true}
-  const adults=t.match(/\b(\d+|one|two|three|four|five|six)\s*(?:adults?|people|passengers?|travelers?|travellers?|tickets?)\b/)??t.match(/\bfor (\d+)\b/);
+  const adults=t.match(/(?<![\w-])(-?\d+|one|two|three|four|five|six)\s*(?:adults?|people|passengers?|travelers?|travellers?|tickets?)\b/)??t.match(/\bfor (-?\d+)(?![\d-])\b/);
   if(adults){const n=Number(adults[1])||['','one','two','three','four','five','six'].indexOf(adults[1]);if(n<1||n>6)problem='The demo supports 1 to 6 adult travelers.';else{next.adults=n;changed=true}}
   if(/\b(?:children|child|infants?|bab(?:y|ies))\b/.test(t))problem='This demo only compares adult fares. For children or infants, search directly on the provider’s site.';
   for(const [re,c] of [[/\bpremium economy\b/,'premiumeconomy'],[/\bbusiness(?: class)?\b/,'business'],[/\beconomy\b/,'economy']]){if(re.test(t)){next.cabin=c;changed=true;break}}
@@ -55,7 +58,7 @@ export function readRequest(input,prior={},today=new Date()){
   return {next,changed,sort,intent,problem};
 }
 export function checkTrip(t,today=new Date()){
-  if(!airports[t.from]||!airports[t.to])return 'Which cities are you flying from and to? Try “Bhubaneswar to Hyderabad.”';
+  if(typeof t.from!=='string'||typeof t.to!=='string'||!Object.hasOwn(airports,t.from)||!Object.hasOwn(airports,t.to))return 'Which cities are you flying from and to? Try “Bhubaneswar to Hyderabad.”';
   if(t.from===t.to)return 'Choose different departure and arrival airports.';
   if(!validISO(t.date))return 'What date are you flying out? Try “2027-01-18” or “next Friday.”';
   if(t.date<dayISO(today))return 'The departure date has passed. Choose today or a future date.';
