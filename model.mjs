@@ -25,10 +25,10 @@ export function readRequest(input,prior={},today=new Date()){
   const hits=[...t.matchAll(airportsInText)].map(m=>({index:m.index,label:m[0],code:codes.get(m[0])}));
   const route=/\b(?:to|into|towards)\b|→|\s-\s/.test(t);
   if(hits.length>=2){
-    if(next.from&&next.to&&(next.from!==hits[0].code||next.to!==hits[1].code)){next.back='';next.needsReturn=false}
     next.from=hits[0].code;next.to=hits[1].code;changed=true
   }
   else if(hits.length===1){const h=hits[0], before=t.slice(0,h.index);if(/\b(from|leaving)\s*$/.test(before)){next.from=h.code;changed=true}else if(/\b(to|into|towards|destination)\s*$/.test(before)){next.to=h.code;changed=true}else if(!next.from){next.from=h.code;changed=true}else if(!next.to&&next.from!==h.code){next.to=h.code;changed=true}}
+  if(prior.from&&prior.to&&(next.from!==prior.from||next.to!==prior.to)){next.back='';next.needsReturn=false}
   if(route&&hits.length<2&&((/\bfrom\b.*\bto\b/.test(t)||(!changed&&/\b(?:from|fly|flight)\b/.test(t)))||hits.some(h=>/^(?:\s+)?(?:to|into|towards)\b/.test(t.slice(h.index+h.label.length)))))problem='I couldn’t recognize that route. Use one of the airports in Edit trip details.';
   const ds=[];
   const datePattern=/\b\d{4}-\d{2}-\d{2}\b|\b(?:today|tomorrow)\b|\bnext (?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b|\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)(?:\s+\d{4})?)\b|\b(?:(?:jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\s+\d{1,2}(?:st|nd|rd|th)?(?:\s+\d{4})?)\b/g;
@@ -44,8 +44,8 @@ export function readRequest(input,prior={},today=new Date()){
   if(ds.length){if(wantsReturn&&ds.length===1&&next.date&&/\b(return|back)\b.{0,15}\b(?:on|today|tomorrow|next|\d)/.test(t)&&!hits.length){next.back=ds[0];next.needsReturn=false}else{next.date=ds[0];if(ds[1]){next.back=ds[1];next.needsReturn=false}else if(wantsReturn&&!next.back)next.needsReturn=true}changed=true}
   else if(wantsReturn&&!next.back){next.needsReturn=true;changed=true}
   if(/\bone[ -]?way\b/.test(t)){next.back='';next.needsReturn=false;changed=true}
-  const adults=t.match(/(?<![\w-])(-?\d+|one|two|three|four|five|six)\s*(?:adults?|people|passengers?|travelers?|travellers?|tickets?)\b/)??t.match(/\bfor (-?\d+)(?![\d-])\b/);
-  if(adults){const n=Number(adults[1])||['','one','two','three','four','five','six'].indexOf(adults[1]);if(n<1||n>6)problem='The demo supports 1 to 6 adult travelers.';else{next.adults=n;changed=true}}
+  const adults=t.match(/(?<![\w-])(-?\d+(?:\.\d+)?|one|two|three|four|five|six)\s*(?:adults?|people|passengers?|travelers?|travellers?|tickets?)\b/)??t.match(/\bfor (-?\d+(?:\.\d+)?)(?![\d.-])\b/);
+  if(adults){const n=Number(adults[1])||['','one','two','three','four','five','six'].indexOf(adults[1]);if(!Number.isInteger(n)||n<1||n>6)problem='The demo supports 1 to 6 adult travelers.';else{next.adults=n;changed=true}}
   if(/\b(?:children|child|infants?|bab(?:y|ies))\b/.test(t))problem='This demo only compares adult fares. For children or infants, search directly on the provider’s site.';
   for(const [re,c] of [[/\bpremium economy\b/,'premiumeconomy'],[/\bbusiness(?: class)?\b/,'business'],[/\beconomy\b/,'economy']]){if(re.test(t)){next.cabin=c;changed=true;break}}
   let sort;

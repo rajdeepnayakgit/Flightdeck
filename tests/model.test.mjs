@@ -72,3 +72,16 @@ test('date introduced with for is not misread as traveler count; negative count 
  assert.match(checkTrip({...defaults,from:'__proto__',to:'DEL',date:'2027-01-12'},now),/Which cities/);
  assert.equal(validISO(['2027-01-12']),false);
 });
+
+test('fractional traveler counts cannot silently become whole travelers',()=>{
+ for(const term of ['2.5 adults','for 2.5','-2.5 passengers']){
+  assert.match(readRequest(term,defaults,now).problem,/1 to 6/);
+ }
+});
+test('changing either airport clears the stale return date',()=>{
+ const prior={...defaults,from:'BBI',to:'DEL',date:'2027-01-12',back:'2027-01-16'};
+ for(const term of ['to HYD','from HYD']){
+  const x=readRequest(term,prior,now);
+  assert.equal(x.problem,'');assert.equal(x.next.back,'');
+ }
+});
